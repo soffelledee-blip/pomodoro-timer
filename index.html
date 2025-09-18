@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Productivity Timer</title>
+
+  <!-- Google Font VT323 -->
+  <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+
+  <style>
+    :root{
+      --bg: ##F1F5F9;
+      --fg: #CF9FFF;
+      --panel: rgba(255,255,255,0.12);
+      --muted: rgba(207,159,255,0.55);
+      --accent: rgba(0,0,0,0.08);
+    }
+    html,body{
+      height:100%;
+      margin:0;
+      font-family: "VT323", monospace;
+      background: var(--bg);
+      color: var(--fg);
+      -webkit-font-smoothing:antialiased;
+      -moz-osx-font-smoothing:grayscale;
+    }
+
+    /* Centering container */
+    .wrap{
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:28px;
+      box-sizing:border-box;
+    }
+
+    .card{
+      width:100%;
+      max-width:520px;
+      background: linear-gradient(180deg, rgba(255,255,255,0.06), rgba(255,255,255,0.02));
+      border: 1px solid var(--accent);
+      border-radius:14px;
+      padding:22px;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.08);
+      text-align:center;
+    }
+
+    h1{
+      margin:6px 0 10px;
+      font-size:36px;
+      line-height:1;
+      letter-spacing:1px;
+    }
+    p.lead{
+      margin:0 0 18px;
+      font-size:14px;
+      color: var(--muted);
+    }
+
+    .timer{
+      font-size:72px;
+      margin:12px 0;
+      user-select: none;
+    }
+
+    .controls{
+      display:flex;
+      gap:12px;
+      justify-content:center;
+      margin:14px 0 6px;
+      flex-wrap:wrap;
+    }
+    button{
+      font-family: inherit;
+      font-size:20px;
+      padding:10px 16px;
+      background: transparent;
+      color: var(--fg);
+      border: 1px solid rgba(207,159,255,0.25);
+      border-radius:10px;
+      cursor:pointer;
+      transition: transform .08s ease, box-shadow .08s ease;
+      outline: none;
+    }
+    button:active{ transform: translateY(1px) }
+    button.primary{
+      background: rgba(207,159,255,0.12);
+      box-shadow: 0 4px 10px rgba(0,0,0,0.06);
+    }
+
+    .settings{
+      display:flex;
+      gap:12px;
+      justify-content:center;
+      margin-top:14px;
+      flex-wrap:wrap;
+    }
+    .setting{
+      display:flex;
+      flex-direction:column;
+      align-items:center;
+      font-size:14px;
+      color: var(--muted);
+    }
+    .setting label{ font-size:13px; color:var(--muted); margin-bottom:6px; }
+    .setting input[type="number"]{
+      width:76px;
+      padding:8px;
+      border-radius:8px;
+      border: 1px solid rgba(0,0,0,0.06);
+      text-align:center;
+      font-family: inherit;
+      font-size:18px;
+      color:var(--fg);
+      background: transparent;
+    }
+
+    .small{
+      font-size:12px;
+      color:var(--muted);
+      margin-top:8px;
+    }
+
+    footer{
+      margin-top:12px;
+      font-size:12px;
+      color:var(--muted);
+    }
+
+    @media (max-width:420px){
+      .timer{ font-size:48px; }
+      h1{ font-size:28px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" role="region" aria-label="Pomodoro timer">
+      <h1>Pomodoro Timer</h1>
+      <p class="lead">Tick-tock, you've got this, girl!</p>
+
+      <div id="modeLabel" class="small" aria-live="polite">Session</div>
+      <div id="display" class="timer" role="timer" aria-live="assertive">25:00</div>
+
+      <div class="controls" role="group" aria-label="Timer controls">
+        <button id="startBtn" class="primary" aria-pressed="false">Start</button>
+        <button id="pauseBtn" disabled>Pause</button>
+        <button id="resetBtn">Reset</button>
+        <button id="skipBtn">Skip</button>
+      </div>
+
+      <div class="settings" aria-hidden="false">
+        <div class="setting">
+          <label for="sessionLength">Session (min)</label>
+          <input id="sessionLength" type="number" min="1" max="120" value="25">
+        </div>
+        <div class="setting">
+          <label for="breakLength">Break (min)</label>
+          <input id="breakLength" type="number" min="1" max="60" value="5">
+        </div>
+      </div>
+
+      <div class="small">Auto-switches between session and break. Long-pressing Reset will clear progress.</div>
+
+      <footer>Cultivating focus, one potato at a time.</footer>
+    </div>
+  </div>
+
+  <script>
+    (function(){
+      // Elements
+      const display = document.getElementById('display');
+      const startBtn = document.getElementById('startBtn');
+      const pauseBtn = document.getElementById('pauseBtn');
+      const resetBtn = document.getElementById('resetBtn');
+      const skipBtn = document.getElementById('skipBtn');
+      const sessionInput = document.getElementById('sessionLength');
+      const breakInput = document.getElementById('breakLength');
+      const modeLabel = document.getElementById('modeLabel');
+
+      // State
+      let sessionMin = Math.max(1, parseInt(sessionInput.value,10) || 25);
+      let breakMin = Math.max(1, parseInt(breakInput.value,10) || 5);
+      let isRunning = false;
+      let isSession = true;
+      let remaining = sessionMin * 60;
+      let timerId = null;
+      let lastTick = null;
+
+      // Helpers
+      function formatTime(sec){
+        const m = Math.floor(sec / 60).toString().padStart(2,'0');
+        const s = Math.floor(sec % 60).toString().padStart(2,'0');
+        return `${m}:${s}`;
+      }
+
+      function updateDisplay(){
+        display.textContent = formatTime(remaining);
+        modeLabel.textContent = isSession ? 'Session' : 'Break';
+      }
+
+      function startTimer(){
+        if(isRunning) return;
+        isRunning = true;
+        startBtn.setAttribute('aria-pressed','true');
+        pauseBtn.disabled = false;
+        startBtn.disabled = true;
+        lastTick = performance.now();
+        timerId = requestAnimationFrame(tick);
+      }
+
+      function pauseTimer(){
+        if(!isRunning) return;
+        isRunning = false;
+        startBtn.setAttribute('aria-pressed','false');
+        startBtn.disabled = false;
+        pauseBtn.disabled = true;
+        if(timerId) cancelAnimationFrame(timerId);
+        timerId = null;
+      }
+
+      function resetTimer(fullReset=false){
+        pauseTimer();
+        sessionMin = Math.max(1, parseInt(sessionInput.value,10) || 25);
+        breakMin = Math.max(1, parseInt(breakInput.value,10) || 5);
+        if(fullReset){
+          isSession = true;
+        }
+        remaining = (isSession ? sessionMin : breakMin) * 60;
+        updateDisplay();
+      }
+
+      function skipSession(){
+        pauseTimer();
+        isSession = !isSession;
+        remaining = (isSession ? sessionMin : breakMin) * 60;
+        updateDisplay();
+      }
+
+      function tick(now){
+        if(!isRunning) return;
+        const elapsed = (now - lastTick) / 1000;
+        lastTick = now;
+        remaining -= elapsed;
+        if(remaining <= 0){
+          // switch mode
+          isSession = !isSession;
+          sessionMin = Math.max(1, parseInt(sessionInput.value,10) || 25);
+          breakMin = Math.max(1, parseInt(breakInput.value,10) || 5);
+          remaining = (isSession ? sessionMin : breakMin) * 60;
+          // brief flash (vibrate if available)
+          try{ navigator.vibrate && navigator.vibrate(200); }catch(e){}
+        }
+        updateDisplay();
+        timerId = requestAnimationFrame(tick);
+      }
+
+      // Events
+      startBtn.addEventListener('click', startTimer);
+      pauseBtn.addEventListener('click', pauseTimer);
+      resetBtn.addEventListener('click', ()=> resetTimer(false));
+      // long-press for full reset
+      let resetHold = null;
+      resetBtn.addEventListener('mousedown', ()=> {
+        resetHold = setTimeout(()=> resetTimer(true), 800);
+      });
+      resetBtn.addEventListener('mouseup', ()=> clearTimeout(resetHold));
+      resetBtn.addEventListener('mouseleave', ()=> clearTimeout(resetHold));
+      resetBtn.addEventListener('touchstart', ()=> {
+        resetHold = setTimeout(()=> resetTimer(true), 800);
+      }, {passive:true});
+      resetBtn.addEventListener('touchend', ()=> clearTimeout(resetHold));
+
+      skipBtn.addEventListener('click', skipSession);
+
+      sessionInput.addEventListener('change', ()=>{
+        sessionMin = Math.max(1, parseInt(sessionInput.value,10) || 25);
+        if(isSession && !isRunning){
+          remaining = sessionMin * 60;
+          updateDisplay();
+        }
+      });
+      breakInput.addEventListener('change', ()=>{
+        breakMin = Math.max(1, parseInt(breakInput.value,10) || 5);
+        if(!isSession && !isRunning){
+          remaining = breakMin * 60;
+          updateDisplay();
+        }
+      });
+
+      // Initialize
+      updateDisplay();
+
+      // Accessibility: keyboard shortcuts
+      window.addEventListener('keydown', (e)=>{
+        if(e.key === ' '){ // space toggles start/pause
+          e.preventDefault();
+          if(isRunning) pauseTimer(); else startTimer();
+        } else if(e.key.toLowerCase() === 'r'){
+          resetTimer(false);
+        } else if(e.key.toLowerCase() === 's'){
+          skipSession();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
